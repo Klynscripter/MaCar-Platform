@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MaCar Outfits</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;background:#f7f0e5;color:#332b29;font:15px/1.5 Arial,sans-serif}
+  header{background:#671e2b;color:#fff9f1;padding:24px 16px;text-align:center} h1{font:32px Georgia,serif;margin:0}
+  main{width:min(1100px,100% - 24px);margin:22px auto}
+  #filter{padding:9px;border:1px solid #ded2c6;border-radius:5px;font:inherit}
+  #items{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:14px}
+  article{background:#fffcf6;border:1px solid #eadfd3;border-radius:9px;overflow:hidden}
+  article img{width:100%;aspect-ratio:1;object-fit:cover;display:block} article div{padding:13px}
+  h2{font:19px Georgia,serif;margin:0} .price{color:#8d2938;font-weight:700}
+  a{color:#8d2938;font-weight:700} footer{text-align:center;padding:30px 16px}
+</style>
+</head>
+<body>
+<header><h1>MaCar Outfits</h1>Clothes available now</header>
+<main>
+  <select id="filter" aria-label="Category"><option value="">All categories</option></select>
+  <p id="message">Loading…</p>
+  <div id="items"></div>
+</main>
+<footer>Enquiries and orders:<br>Call <a id="phone"></a><br>Email <a id="email"></a><p><a id="partner" hidden style="font-weight:400;font-size:12px">Partner sign in</a></p></footer>
+<script src="config.js"></script>
+<script>
+const C = window.MACAR_CONFIG, $ = id => document.getElementById(id);
+const esc = v => String(v || "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+$("phone").textContent = C.businessPhone;
+$("phone").href = "tel:" + C.businessPhone.replace(/\s/g, "");
+$("email").textContent = C.businessEmail;
+$("email").href = "mailto:" + C.businessEmail;
+let products = [];
+if (C.ledgerUrl) { $("partner").href = C.ledgerUrl; $("partner").hidden = false; }
+
+function parseCsv(text) {
+  const rows = [[]];
+  let cell = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { rows[rows.length - 1].push(cell); cell = ""; }
+    else if (c === "\n") { rows[rows.length - 1].push(cell); cell = ""; rows.push([]); }
+    else if (c !== "\r") cell += c;
+  }
+  rows[rows.length - 1].push(cell);
+  return rows;
+}
+
+function draw() {
+  const list = products.filter(p => !$("filter").value || p.Category === $("filter").value);
+  $("message").textContent = list.length ? "" : "No clothes listed yet. Please call or email us.";
+  $("items").innerHTML = list.map(p => {
+    const price = Number(String(p["Selling Price (KSh)"]).replace(/[^0-9.]/g, ""));
+    const photo = /^https:\/\//.test(p["Photo URL"]) ? `<img src="${esc(p["Photo URL"])}" alt="${esc(p.Item)}">` : "";
+    const subject = encodeURIComponent("Order: " + p.Item + " (" + p.SKU + ")");
+    return `<article>${photo}<div><h2>${esc(p.Item)}</h2>
+      <div class="price">KSh ${price.toLocaleString("en-KE")}</div>
+      <div>${esc(p.Category)}<br>Sizes: ${esc(p.Size) || "ask us"} · Colour: ${esc(p.Colour) || "ask us"}</div>
+      <p>${esc(p.Specifications)}</p>
+      <div style="padding:0">${Number(p["Qty Available"]) > 0 ? Number(p["Qty Available"]) + " available" : "Sold out"}</div>
+      <a href="mailto:${esc(C.businessEmail)}?subject=${subject}">Order by email</a></div></article>`;
+  }).join("");
+}
+
+async function load() {
+  if (!C.inventoryCsvUrl) { $("message").textContent = "Our catalogue is coming soon. Please call or email us."; return; }
+  try {
+    const response = await fetch(C.inventoryCsvUrl, { cache: "no-store" });
+    if (!response.ok) throw new Error();
+    const [head, ...rows] = parseCsv(await response.text());
+    products = rows.map(r => Object.fromEntries(head.map((h, i) => [h, r[i] || ""]))).filter(p => p.SKU && p.Item);
+    const chosen = $("filter").value;
+    $("filter").innerHTML = '<option value="">All categories</option>' +
+      [...new Set(products.map(p => p.Category))].map(c => `<option>${esc(c)}</option>`).join("");
+    $("filter").value = chosen;
+    draw();
+  } catch (e) { $("message").textContent = "We could not load the catalogue. Please call or email us."; }
+}
+$("filter").onchange = draw;
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
